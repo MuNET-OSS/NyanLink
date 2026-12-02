@@ -1,0 +1,10 @@
+public enum FutariCmd
+{
+	CTL_START = 1,
+	CTL_HEARTBEAT = 3,
+	CTL_TCP_CONNECT = 4,
+	CTL_TCP_ACCEPT = 5,
+	CTL_TCP_CLOSE = 7,
+	DATA_SEND = 21,
+	DATA_BROADCAST = 22
+}

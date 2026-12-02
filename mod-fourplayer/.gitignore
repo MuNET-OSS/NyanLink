@@ -1,0 +1,27 @@
+# Local game references and build tools must never be published.
+refs/
+testrefs/
+.tools/
+bin/
+obj/
+dist/
+*.dll
+*.exe
+*.pdb
+*.zip
+*.nupkg
+*.rsp
+*.log
+*.user
+.vs/
+.idea/
+.env*
+WorldLink.toml
+!config/WorldLink.toml
+UserData/
+Errorlog/
+ModBackups/
+aime.txt
+segatools.ini
+enabled.flag
+status.json
