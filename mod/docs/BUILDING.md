@@ -4,9 +4,9 @@
 
 ## 准备依赖
 
-1. 克隆仓库，进入根目录。
+1. 克隆仓库，进入 `mod/` 目录（以下路径均相对于此目录）。
 2. 运行 `powershell -NoProfile -ExecutionPolicy Bypass -File scripts/Prepare-Compiler.ps1`。脚本从 NuGet 官方地址下载固定版本，解压到 `.tools/roslyn/`，并输出下载文件的 SHA-256。若下载不可用，可自行准备 Microsoft.Net.Compilers.Toolset 4.12.0，并给构建脚本传入 `-CompilerPath`。本次构建验证使用本地准备好的该版本编译器。
-3. 创建根目录 `refs/`，从你自己的适配游戏与已安装加载器中复制编译所需 DLL：
+3. 创建 `refs/`，从你自己的适配游戏与已安装加载器中复制编译所需 DLL：
    - `Sinmai_Data/Managed/` 中的 `Assembly-CSharp.dll`、`Assembly-CSharp-firstpass.dll`、`mscorlib.dll`、System/Unity 模块、`AMDaemon.NET.dll` 等；
    - 与该游戏运行时一致的 `MelonLoader.dll`、`0Harmony.dll`、`Tomlet.dll` 及其需要的托管依赖，通常可在 `MelonLoader/net35/`、加载器依赖目录或 `UserLibs/` 找到；
    - 自动测试还需要 `Mono.Cecil.dll` 及 Harmony 依赖。
@@ -25,7 +25,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File scripts/Build.ps1
 .\scripts\Build.ps1 -ReferencesDirectory 'D:\local-dependencies\refs' -CompilerPath 'D:\tools\roslyn\tasks\net472\csc.exe'
 ```
 
-独立编译脚本是本仓库的标准构建入口。源码来自已发布插件的恢复和后续修改，不包含原作者的完整构建历史。不同路径、编译器或依赖可能产生不同 DLL 哈希，不能把文件哈希不同直接当成功能差异。
+保留原有 `WorldLink.csproj` / `build.cake` 构建入口。`scripts/Build.ps1` 是无 SDK 时的本地验证入口，编译同一组生产源码，显式生成隐式 using 与版本元数据；测试源码放在仓库 `tests/mod/`，不会编入插件。原 Cake 构建使用 `Libs/` 引用和 Git 版本；本地验证构建使用 `refs/` 引用和 `.14` 版本。不同路径、编译器或依赖可能产生不同 DLL 哈希，不能把文件哈希不同直接当成功能差异。
 
 ## 托管回归测试
 
@@ -41,12 +41,12 @@ powershell -NoProfile -ExecutionPolicy Bypass -File scripts/Test.ps1
 | --- | ---: |
 | RecruitSongChecks | 31 |
 | LobbyRecruitChecks | 21 |
-| LiveScoreChecks | 35 |
+| LiveScoreChecks | 36 |
 | ProtocolChecks | 33 |
 | TransportChecks | 122 |
 | HookInstallationChecks | 6 |
 | ReadyInfoChecks | 40 |
-| 合计 | 288 |
+| 合计 | 289 |
 
 测试不运行真实 Unity 渲染。Freedom 闪退、收到房间后白屏、完整四机联机仍需真人游戏环境验证。仓库不配置一个缺少游戏依赖却显示“构建成功”的托管 CI；在拥有合法本地依赖的开发环境执行测试。
 

@@ -17,6 +17,8 @@ namespace WorldLink
         private static LiveScoreCanvasRenderer renderer;
         private static bool visible;
         private static bool faultReported;
+        private static readonly List<LiveScoreSample> Samples = new List<LiveScoreSample>(4);
+        private static readonly LiveScoreSample[] SlotSamples = { new LiveScoreSample(), new LiveScoreSample(), new LiveScoreSample(), new LiveScoreSample() };
 
         public static void Apply(HarmonyLib.Harmony harmony)
         {
@@ -54,16 +56,19 @@ namespace WorldLink
                 if (!visible) { if (renderer != null) renderer.Hide(); return; }
                 var manager = Singleton<GamePlayManager>.Instance;
                 var users = Singleton<UserDataManager>.Instance;
-                var samples = new List<LiveScoreSample>(4);
-                foreach (int slot in Slots)
+                Samples.Clear();
+                for (int index = 0; index < Slots.Length; index++)
                 {
+                    int slot = Slots[index];
                     var user = users.GetUserData(slot);
                     var score = manager.GetGameScore(slot);
                     if (user == null || !user.IsEntry || score == null || !score.IsEnable || !score.IsHuman() || score.IsTrial()) continue;
-                    samples.Add(new LiveScoreSample { Slot = slot, Name = score.UserName,
-                        Achievement = score.GetAchivement(), Rank = score.VsRank <= 4 ? (int)score.VsRank : 0, Connected = true });
+                    var sample = SlotSamples[index];
+                    sample.Slot = slot; sample.Name = score.UserName;
+                    sample.Achievement = score.GetAchivement(); sample.Rank = score.VsRank <= 4 ? (int)score.VsRank : 0; sample.Connected = true;
+                    Samples.Add(sample);
                 }
-                Model.Publish(samples);
+                Model.Publish(Samples);
                 visible = Model.Rows.Length >= 2;
                 if (visible)
                 {

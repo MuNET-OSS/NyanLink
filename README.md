@@ -9,12 +9,13 @@ WorldLink maimai DX Online C2C Multiplayer Mod
 
 ## Experimental four-machine client (draft)
 
-An independently built four-machine, one-player-per-machine prototype is available
-under [mod-fourplayer](mod-fourplayer/README.md). It includes recruitment guards,
+The existing [mod](mod/README.md) now includes the experimental four-machine,
+one-player-per-machine client. It includes recruitment guards,
 live scores and preparation information. This is a review draft, pinned to one
 game assembly, with incomplete four-real-machine validation and known shutdown
-issues. See [integration status](mod-fourplayer/docs/UPSTREAM_REVIEW.md) before use.
-The existing `mod/` build and server are not replaced by this prototype.
+issues. See [integration status](mod/docs/UPSTREAM_REVIEW.md) before use.
+Shared types and configuration parsing remain in the original project; the server
+and frontend are unchanged.
 
 ## Setting Up WorldLink
 

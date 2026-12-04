@@ -43,6 +43,10 @@ namespace WorldLink
             public RectTransform Bar;
             public LiveScoreMeshBar Filled;
             public LiveScoreMeshBar Remaining;
+            public LiveScoreSample Previous;
+            public string LastName;
+            public decimal LastAchievement;
+            public int LastRank;
         }
 
         public LiveScoreCanvasRenderer(GameProcess owner)
@@ -176,9 +180,16 @@ namespace WorldLink
                 int index = row.Slot == 0 ? 0 : row.Slot - 1;
                 Row card = cards[index];
                 Color accent = Accents[index];
-                card.Name.text = (index + 1) + "P · " + row.Name;
-                card.Score.text = LiveScoreModel.FormatAchievement(row.Achievement);
-                card.Rank.text = (row.Slot == 0 ? "YOU · " : "") + LiveScoreModel.FormatRank(row.Rank);
+                if (ReferenceEquals(card.Previous, row)) continue;
+                bool first = card.Previous == null;
+                card.Previous = row;
+                if (first || card.LastName != row.Name)
+                    card.Name.text = (index + 1) + "P · " + row.Name;
+                if (first || card.LastAchievement != row.Achievement)
+                    card.Score.text = LiveScoreModel.FormatAchievement(row.Achievement);
+                if (first || card.LastRank != row.Rank)
+                    card.Rank.text = (row.Slot == 0 ? "YOU · " : "") + LiveScoreModel.FormatRank(row.Rank);
+                card.LastName = row.Name; card.LastAchievement = row.Achievement; card.LastRank = row.Rank;
                 card.Rank.color = accent;
                 card.Filled.color = accent;
                 float fraction = Mathf.Clamp01((float)(row.Achievement / 101m));
@@ -219,8 +230,8 @@ namespace WorldLink
             foreach (var graphic in graphics)
             {
                 var renderer = graphic.Renderer;
-                renderer.sortingLayerID = indicatorCanvas.sortingLayerID;
-                renderer.sortingOrder = indicatorCanvas.sortingOrder;
+                if (renderer.sortingLayerID != indicatorCanvas.sortingLayerID) renderer.sortingLayerID = indicatorCanvas.sortingLayerID;
+                if (renderer.sortingOrder != indicatorCanvas.sortingOrder) renderer.sortingOrder = indicatorCanvas.sortingOrder;
                 if (renderer.sortingLayerID != indicatorCanvas.sortingLayerID || renderer.sortingOrder != indicatorCanvas.sortingOrder)
                     throw new InvalidOperationException("Scoreboard rendering order does not match the judgement counter.");
             }

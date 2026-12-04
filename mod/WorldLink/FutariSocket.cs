@@ -3,214 +3,242 @@ using System.Collections.Concurrent;
 using System.Net;
 using System.Net.Sockets;
 using System.Reflection;
+using System.Threading;
 using HarmonyLib;
-using PartyLink;
 
 public class FutariSocket
 {
-    private int _bindPort = -1;
-    private readonly FutariClient _client;
-    private readonly ProtocolType _proto;
-    private int _streamId = -1;
+	private int _bindPort = -1;
 
-    // ConnectSocket.Enter_Active (doesn't seem to be actually used)
-    public EndPoint LocalEndPoint => new IPEndPoint(_client.StubIP, 0);
+	private readonly FutariClient _client;
 
-    // ConnectSocket.Enter_Active, ListenSocket.acceptClient (TCP)
-    // Each client's remote endpoint must be different
-    public EndPoint RemoteEndPoint { get; private set; }
+	private readonly ProtocolType _proto;
 
-    private FutariSocket(FutariClient client, ProtocolType proto)
-    {
-        _client = client;
-        _proto = proto;
-        RemoteEndPoint = new IPEndPoint(_client.StubIP, 0);
-    }
+	private int _streamId = -1;
+	private static int nextStreamId = Guid.NewGuid().GetHashCode() & int.MaxValue;
+	private static int nextLocalPort;
+	private byte[] pendingReceive;
+	private int pendingOffset;
+	private bool closed;
 
-    // Compatibility constructor
-    public FutariSocket(AddressFamily addressFamily, SocketType socketType, ProtocolType protocolType, int mockID) :
-        this(FutariClient.Instance, protocolType) { }
+	private static readonly MethodInfo CompletedMethod = typeof(SocketAsyncEventArgs).GetMethod("OnCompleted", BindingFlags.Instance | BindingFlags.NonPublic);
 
-    // ListenSocket.open (TCP)
-    public void Listen(int backlog) { }
+	public EndPoint LocalEndPoint => new IPEndPoint(_client.StubIP, 0);
 
-    // ListenSocket.open, UdpRecvSocket.open
-    public void Bind(EndPoint localEndP)
-    {
-        if (localEndP is IPEndPoint ep) _client.Bind(_bindPort = ep.Port, _proto);
-    }
+	public EndPoint RemoteEndPoint { get; private set; }
 
-    // Only used in BroadcastSocket
-    public void SetSocketOption(SocketOptionLevel l, SocketOptionName n, bool o) { }
+	private FutariSocket(FutariClient client, ProtocolType proto)
+	{
+		_client = client;
+		_proto = proto;
+		RemoteEndPoint = new IPEndPoint(_client.StubIP, 0);
+	}
 
-    // SocketBase.checkRecvEnable, checkSendEnable
-    // This is the Select step called before blocking calls (e.g. Accept)
-    public static bool Poll(FutariSocket socket, SelectMode mode)
-    {
-        if (mode == SelectMode.SelectRead)
-        {
-            return (socket._proto == ProtocolType.Udp)  // Check is UDP
-                ? !socket._client.udpRecvQ.Get(socket._bindPort)?.IsEmpty ?? false
-                : (socket._streamId == -1)  // Check is TCP stream or TCP server
-                    ? !socket._client.acceptQ.Get(socket._bindPort)?.IsEmpty ?? false
-                    : !socket._client.tcpRecvQ.Get(socket._streamId + socket._bindPort)?.IsEmpty ?? false;
-        }
-        // Write is always ready?
-        return mode == SelectMode.SelectWrite;
-    }
-    
-    private static readonly FieldInfo CompletedField = typeof(SocketAsyncEventArgs)
-        .GetField("Completed", BindingFlags.Instance | BindingFlags.NonPublic);
+	public FutariSocket(AddressFamily addressFamily, SocketType socketType, ProtocolType protocolType, int mockID)
+		: this(FutariClient.Instance, protocolType)
+	{
+	}
 
-    // ConnectSocket.Enter_Connect (TCP)
-    // The destination address is obtained from a RecruitInfo packet sent by the host.
-    // The host should patch their PartyLink.Util.MyIpAddress() to return a mock address instead of the real one
-    // Returns true if IO is pending and false if the operation completed synchronously
-    // When it's false, e will contain the result of the operation
-    public bool ConnectAsync(SocketAsyncEventArgs e, int mockID)
-    {
-        if (e.RemoteEndPoint is not IPEndPoint remote) return false;
-        var addr = remote.Address.ToU32();
+	public void Listen(int backlog)
+	{
+	}
 
-        // Change Localhost to the local keychip address
-        if (addr is 2130706433 or 16777343) addr = _client.StubIP.ToU32();
-        
-        // Random stream ID and port
-        _streamId = new Random().Next();
-        _bindPort = new Random().Next(55535, 65535);
-        
-        _client.tcpRecvQ[_streamId + _bindPort] = new ConcurrentQueue<FutariMsg>();
-        _client.acceptCallbacks[_streamId + _bindPort] = msg =>
-        {
-            Log.Info("ConnectAsync: Accept callback, invoking Completed event");
-            var events = (MulticastDelegate) CompletedField.GetValue(e);
-            foreach (var handler in events?.GetInvocationList() ?? Array.Empty<Delegate>())
-            {
-                Log.Debug($"ConnectAsync: Invoking {handler.Method.Name}");
-                handler.DynamicInvoke(e, new SocketAsyncEventArgs { SocketError = SocketError.Success });
-            }
-        };
-        _client.sendQ.Enqueue(new FutariMsg
-        {
-            FutariCmd = FutariCmd.CTL_TCP_CONNECT, 
-            proto = _proto,
-            sid = _streamId,
-            src = _client.StubIP.ToU32(), sPort = _bindPort,
-            dst = addr, dPort = remote.Port
-        });
-        RemoteEndPoint = new IPEndPoint(addr.ToIP(), remote.Port);
-        return true;
-    }
+	public void Bind(EndPoint localEndP)
+	{
+		if (localEndP is IPEndPoint iPEndPoint)
+		{
+			_client.Bind(_bindPort = iPEndPoint.Port, _proto);
+		}
+	}
 
-    // Accept is blocking
-    public FutariSocket Accept()
-    {
-        // Check if accept queue has any pending connections
-        if (!_client.acceptQ.TryGetValue(_bindPort, out var q) ||
-            !q.TryDequeue(out var msg) || 
-            msg.sid == null || msg.src == null || msg.sPort == null)
-        {
-            Log.Warn("Accept: No pending connections");
-            return null;
-        }
+	public void SetSocketOption(SocketOptionLevel l, SocketOptionName n, bool o)
+	{
+	}
 
-        _client.tcpRecvQ[msg.sid.Value + _bindPort] = new ConcurrentQueue<FutariMsg>();
-        _client.sendQ.Enqueue(new FutariMsg
-        {
-            FutariCmd = FutariCmd.CTL_TCP_ACCEPT, proto = _proto, sid = msg.sid,
-            src = _client.StubIP.ToU32(), sPort = _bindPort,
-            dst = msg.src, dPort = msg.sPort
-        });
-        
-        return new FutariSocket(_client, _proto)
-        {
-            _streamId = msg.sid.Value,
-            _bindPort = _bindPort,
-            RemoteEndPoint = new IPEndPoint(msg.src.Value.ToIP(), msg.sPort.Value)
-        };
-    }
+	public static bool Poll(FutariSocket socket, SelectMode mode)
+	{
+		if (mode == SelectMode.SelectRead)
+		{
+			if (socket._proto != ProtocolType.Udp)
+			{
+				if (socket._streamId != -1)
+				{
+					long key = FutariClient.ConnectionKey(socket._streamId, socket._bindPort);
+					if (socket.closed || socket.pendingReceive != null || socket._client.closedStreams.ContainsKey(key)) return true;
+					ConcurrentQueue<FutariMsg>? concurrentQueue = socket._client.tcpRecvQ.Get(key);
+					if (concurrentQueue == null)
+					{
+						return false;
+					}
+					return !concurrentQueue.IsEmpty;
+				}
+				ConcurrentQueue<FutariMsg>? concurrentQueue2 = socket._client.acceptQ.Get(socket._bindPort);
+				if (concurrentQueue2 == null)
+				{
+					return false;
+				}
+				return !concurrentQueue2.IsEmpty;
+			}
+			ConcurrentQueue<FutariMsg>? concurrentQueue3 = socket._client.udpRecvQ.Get(socket._bindPort);
+			if (concurrentQueue3 == null)
+			{
+				return false;
+			}
+			return !concurrentQueue3.IsEmpty;
+		}
+		return mode == SelectMode.SelectWrite;
+	}
 
-    public int Send(byte[] buffer, int offset, int size, SocketFlags socketFlags)
-    {
-        if (RemoteEndPoint is not IPEndPoint remote) throw new InvalidOperationException("RemoteEndPoint is not set");
-        Log.Debug($"Send: {size} bytes");
-        // Remote EP is not relevant here, because the stream is already established,
-        // there can only be one remote endpoint
-        _client.sendQ.Enqueue(new FutariMsg
-        {
-            FutariCmd = FutariCmd.DATA_SEND, proto = _proto, data = buffer.View(offset, size).B64(),
-            sid = _streamId == -1 ? null : _streamId,
-            src = _client.StubIP.ToU32(), sPort = _bindPort,
-            dst = remote.Address.ToU32(), dPort = remote.Port
-        });
-        return size;
-    }
+	public bool ConnectAsync(SocketAsyncEventArgs e, int mockID)
+	{
+		if (!(e.RemoteEndPoint is IPEndPoint iPEndPoint))
+		{
+			return false;
+		}
+		uint num = iPEndPoint.Address.ToU32();
+		if ((num == 16777343 || num == 2130706433) ? true : false)
+		{
+			num = _client.StubIP.ToU32();
+		}
+		_streamId = Interlocked.Increment(ref nextStreamId) & int.MaxValue;
+		_bindPort = 55535 + (Interlocked.Increment(ref nextLocalPort) & int.MaxValue) % 10000;
+		long connectionKey = FutariClient.ConnectionKey(_streamId, _bindPort);
+		_client.tcpRecvQ[connectionKey] = new ConcurrentQueue<FutariMsg>();
+		_client.acceptCallbacks[connectionKey] = delegate
+		{
+			Log.Info("ConnectAsync: Accept callback, invoking Completed event");
+			e.SocketError = SocketError.Success;
+			CompletedMethod.Invoke(e, new object[] { e });
+		};
+		_client.sendQ.Enqueue(new FutariMsg
+		{
+			FutariCmd = FutariCmd.CTL_TCP_CONNECT,
+			proto = _proto,
+			sid = _streamId,
+			src = _client.StubIP.ToU32(),
+			sPort = _bindPort,
+			dst = num,
+			dPort = iPEndPoint.Port
+		});
+		RemoteEndPoint = new IPEndPoint(num.ToIP(), iPEndPoint.Port);
+		return true;
+	}
 
-    // Only used in BroadcastSocket
-    public int SendTo(byte[] buffer, int offset, int size, SocketFlags socketFlags, EndPoint remoteEP)
-    {
-        Log.Error("SendTo: Blocked");
-        return 0;
+	public FutariSocket Accept()
+	{
+		if (!_client.acceptQ.TryGetValue(_bindPort, out var value) || !value.TryDequeue(out var result) || !result.sid.HasValue || !result.src.HasValue || !result.sPort.HasValue)
+		{
+			Log.Warn("Accept: No pending connections");
+			return null;
+		}
+		_client.tcpRecvQ[FutariClient.ConnectionKey(result.sid.Value, _bindPort)] = new ConcurrentQueue<FutariMsg>();
+		_client.sendQ.Enqueue(new FutariMsg
+		{
+			FutariCmd = FutariCmd.CTL_TCP_ACCEPT,
+			proto = _proto,
+			sid = result.sid,
+			src = _client.StubIP.ToU32(),
+			sPort = _bindPort,
+			dst = result.src,
+			dPort = result.sPort
+		});
+		return new FutariSocket(_client, _proto)
+		{
+			_streamId = result.sid.Value,
+			_bindPort = _bindPort,
+			RemoteEndPoint = new IPEndPoint(result.src.Value.ToIP(), result.sPort.Value)
+		};
+	}
 
-        Log.Debug($"SendTo: {size} bytes");
-        if (remoteEP is not IPEndPoint remote) return 0;
-        _client.sendQ.Enqueue(new FutariMsg
-        {
-            FutariCmd = FutariCmd.DATA_BROADCAST, proto = _proto, data = buffer.View(offset, size).B64(), 
-            src = _client.StubIP.ToU32(), sPort = _bindPort,
-            dst = remote.Address.ToU32(), dPort = remote.Port
-        });
-        return size;
-    }
+	public int Send(byte[] buffer, int offset, int size, SocketFlags socketFlags)
+	{
+		if (closed) throw new SocketException((int)SocketError.NotConnected);
+		if (size == 0) return 0;
+		if (!(RemoteEndPoint is IPEndPoint iPEndPoint))
+		{
+			throw new InvalidOperationException("RemoteEndPoint is not set");
+		}
+		Log.Debug($"Send: {size} bytes");
+		_client.sendQ.Enqueue(new FutariMsg
+		{
+			FutariCmd = FutariCmd.DATA_SEND,
+			proto = _proto,
+			data = buffer.View(offset, size).B64(),
+			sid = ((_streamId == -1) ? ((int?)null) : new int?(_streamId)),
+			src = _client.StubIP.ToU32(),
+			sPort = _bindPort,
+			dst = iPEndPoint.Address.ToU32(),
+			dPort = iPEndPoint.Port
+		});
+		return size;
+	}
 
-    // Only used in TCP ConnectSocket
-    public int Receive(byte[] buffer, int offset, int size, SocketFlags socketFlags, out SocketError errorCode)
-    {
-        if (!_client.tcpRecvQ.TryGetValue(_streamId + _bindPort, out var q) || 
-            !q.TryDequeue(out var msg))
-        {
-            Log.Warn("Receive: No data to receive");
-            errorCode = SocketError.WouldBlock;
-            return 0;
-        }
-        var data = msg.data!.B64();
-        Log.Debug($"Receive: {data.Length} bytes, {q.Count} left in queue");
+	public int SendTo(byte[] buffer, int offset, int size, SocketFlags socketFlags, EndPoint remoteEP)
+	{
+		Log.Error("SendTo: Blocked");
+		return 0;
+	}
 
-        Buffer.BlockCopy(data, 0, buffer, 0, data.Length);
-        errorCode = SocketError.Success;
-        return data.Length;
-    }
+	public int Receive(byte[] buffer, int offset, int size, SocketFlags socketFlags, out SocketError errorCode)
+	{
+		if (buffer == null) throw new ArgumentNullException(nameof(buffer));
+		if (offset < 0 || size < 0 || offset > buffer.Length - size) throw new ArgumentOutOfRangeException(nameof(size));
+		errorCode = SocketError.Success;
+		if (size == 0 || closed) return 0;
+		long connectionKey = FutariClient.ConnectionKey(_streamId, _bindPort);
+		if (pendingReceive == null)
+		{
+			if (!_client.tcpRecvQ.TryGetValue(connectionKey, out var queue) || !queue.TryDequeue(out var message))
+			{
+				if (!_client.closedStreams.ContainsKey(connectionKey)) errorCode = SocketError.WouldBlock;
+				return 0;
+			}
+			try { pendingReceive = Convert.FromBase64String(message.data ?? ""); }
+			catch (FormatException) { errorCode = SocketError.InvalidArgument; return 0; }
+			pendingOffset = 0;
+		}
+		int copied = Math.Min(size, pendingReceive.Length - pendingOffset);
+		Buffer.BlockCopy(pendingReceive, pendingOffset, buffer, offset, copied);
+		if ((socketFlags & SocketFlags.Peek) == 0)
+		{
+			pendingOffset += copied;
+			if (pendingOffset == pendingReceive.Length) pendingReceive = null;
+		}
+		return copied;
+	}
 
-    // Only used in UdpRecvSocket to receive from 0 (broadcast)
-    public int ReceiveFrom(byte[] buffer, SocketFlags socketFlags, ref EndPoint remoteEP)
-    {
-        Log.Error("ReceiveFrom: Blocked");
-        return 0;
-        
-        if (!_client.udpRecvQ.TryGetValue(_bindPort, out var q) || 
-            !q.TryDequeue(out var msg))
-        {
-            Log.Warn("ReceiveFrom: No data to receive");
-            return 0;
-        }
-        var data = msg.data?.B64() ?? Array.Empty<byte>();
-        Log.Debug($"ReceiveFrom: {data.Length} bytes");
+	public int ReceiveFrom(byte[] buffer, SocketFlags socketFlags, ref EndPoint remoteEP)
+	{
+		Log.Error("ReceiveFrom: Blocked");
+		return 0;
+	}
 
-        // Set remote endpoint to the sender
-        if (msg.src.HasValue)
-            remoteEP = new IPEndPoint(msg.src.Value.ToIP(), msg.sPort ?? 0);
+	public void Close()
+	{
+		if (closed) return;
+		closed = true;
+		pendingReceive = null;
+		if (_proto == ProtocolType.Tcp && _streamId != -1 && RemoteEndPoint is IPEndPoint remote)
+		{
+			_client.sendQ.Enqueue(new FutariMsg
+			{
+				FutariCmd = FutariCmd.CTL_TCP_CLOSE,
+				proto = _proto,
+				sid = _streamId,
+				src = _client.StubIP.ToU32(),
+				sPort = _bindPort,
+				dst = remote.Address.ToU32(),
+				dPort = remote.Port
+			});
+			long key = FutariClient.ConnectionKey(_streamId, _bindPort);
+			_client.tcpRecvQ.TryRemove(key, out _);
+			_client.acceptCallbacks.TryRemove(key, out _);
+			_client.closedStreams.TryRemove(key, out _);
+		}
+	}
 
-        Buffer.BlockCopy(data, 0, buffer, 0, data.Length);
-        return data.Length;
-    }
-
-    // Called everywhere, but only relevant for TCP
-    public void Close()
-    {
-        // TCP FIN/RST
-        if (_proto == ProtocolType.Tcp) 
-            _client.sendQ.Enqueue(new FutariMsg { FutariCmd = FutariCmd.CTL_TCP_CLOSE, proto = _proto });
-    }
-
-    public void Shutdown(SocketShutdown how) => Close();
+	public void Shutdown(SocketShutdown how)
+	{
+		Close();
+	}
 }

@@ -2,7 +2,7 @@
 
 基于 [MuNET-OSS/NyanLink](https://github.com/MuNET-OSS/NyanLink) / WorldLink 的非官方四机联机修改版。目标是**四台电脑，每台仅一位玩家在 1P 登录**。
 
-当前版本：`2.1.0-fourplayer.13`（预发布）。插件文件名仍为 `WorldLink.dll`，游戏内日志名称仍为 `NyanLink 4P`。
+当前版本：`2.1.0-fourplayer.14`（预发布）。插件文件名仍为 `WorldLink.dll`，游戏内日志名称为 `NyanLink`。
 
 > 此版本含针对招募白屏和 Freedom 模式的防护改动，但这些问题尚未在报告问题的电脑上完成回归确认。它不是“所有闪退均已修复”的稳定版。退出阶段继续重连的问题仍存在，详见[已知问题](docs/KNOWN_ISSUES.md)。
 
@@ -26,13 +26,13 @@
 
 程序会检查适配的游戏程序集。仅版本名称相同不能保证程序集、曲包和其他插件兼容。所有玩家需要相同插件版本，并拥有联机歌曲及所选难度对应的资源。
 
-本仓库不提供游戏本体、曲包、Unity/MelonLoader 等第三方 DLL、账号存档或卡号，也不包含联机服务端。连接房间需要可用且兼容的大厅与中继服务。
+客户端安装包不提供游戏本体、曲包、Unity/MelonLoader 等第三方 DLL、账号存档或卡号，也不包含联机服务端。仓库保留上游服务端源码；连接房间需要可用且兼容的大厅与中继服务。
 
 ## 安装与更新
 
 1. **完全退出 `Sinmai.exe`**。更新时不要覆盖仍在运行进程中映射的 DLL。
 2. 把旧 `WorldLink.dll` 与现有 `WorldLink.toml` 备份到 `Mods` 以外的目录。
-3. 此上游审查草稿尚未发布安装包，请进入 `mod-fourplayer/` 并按[构建说明](docs/BUILDING.md)自行构建；GitHub 的 “Source code” ZIP 是源码，不能直接安装。
+3. 此上游审查草稿尚未发布安装包，请进入 `mod/` 并按[构建说明](docs/BUILDING.md)自行构建；GitHub 的 “Source code” ZIP 是源码，不能直接安装。
 4. 将文件放置为：
 
 ```text
@@ -44,7 +44,7 @@ Package/
 ```
 
 5. 升级时保留自己已配置的 `WorldLink.toml`。首次安装可从 `config/WorldLink.toml` 复制模板。
-6. 启动游戏，在 `Package/MelonLoader/Latest.log` 中确认显示 `NyanLink 4P v2.1.0-fourplayer.13` 且初始化成功。
+6. 启动游戏，在 `Package/MelonLoader/Latest.log` 中确认显示 `NyanLink v2.1.0-fourplayer.14` 且初始化成功。
 
 分发包只包含 DLL、配置模板和 MIT 许可证。无需安装开发测试工具；此插件不会代替你配置读卡器。保留现有实体刷卡设置即可。
 
@@ -78,7 +78,7 @@ Freedom/Course 为本版的独立游玩模式，不提供四机联机。不要�
 ## 测试与限制
 
 - `.12` 曾完成一台真实游戏 + 三个轻量协议客户端的开局、游玩、结算验证，并验证不同成绩对应 1st–4th；这不是四台真实游戏的完整验证。
-- `.13` 的七组托管自动检查共 **288 项通过**，涵盖协议、传输、成绩模型、准备信息、招募处理及模式隔离。
+- `.14` 的七组托管自动检查共 **289 项通过**，涵盖协议、传输、成绩模型、准备信息、招募处理及模式隔离。
 - 本仓库整理后的构建与测试脚本会再次验证这些检查；它们不启动 Unity 原生渲染，也不代表已完成 `.13` 的真实四机回归。
 - 已知退出重连错误和白屏/Freedom 回归状态见[已知问题](docs/KNOWN_ISSUES.md)。
 
@@ -101,12 +101,12 @@ Freedom/Course 为本版的独立游玩模式，不提供四机联机。不要�
 
 ## 开发与贡献
 
-见[构建与自动测试](docs/BUILDING.md)、[贡献说明](CONTRIBUTING.md)和[变更记录](CHANGELOG.md)。`src/` 保留现有 `.13` 插件逻辑；此次仓库整理不宣称新增了游戏修复。
+见[构建与自动测试](docs/BUILDING.md)、[贡献说明](CONTRIBUTING.md)和[变更记录](CHANGELOG.md)。`WorldLink/` 包含整合后的四机逻辑；`.14` 减少成绩数据未变化时的分配、格式化和重复排序属性写入，尚无实机帧率提升测量。
 
-默认关闭的本地测试控制代码见 `src/LocalTestControl.cs`。只有主动创建 `Package/UserData/WorldLinkControl/enabled.flag` 才启用；普通安装不需要此标记。不要公开卡文件或将测试控制目录共享给不信任的用户。
+默认关闭的本地测试控制代码见 `WorldLink/LocalTestControl.cs`。只有主动创建 `Package/UserData/WorldLinkControl/enabled.flag` 才启用；普通安装不需要此标记。不要公开卡文件或将测试控制目录共享给不信任的用户。
 
 ## 来源与许可证
 
-采用 [MIT License](LICENSE)，保留 `Copyright (c) 2025 Azalea`。
+采用 [MIT License](../LICENSE)，保留 `Copyright (c) 2025 Azalea`。
 
-这个实验客户端的源码快照基于用户提供的 WorldLink 插件恢复、修改和整理，再作为独立目录加入上游分支。它尚未逐项重构整合进原有 `mod/`。上游为 [NyanLink](https://github.com/MuNET-OSS/NyanLink)，其来源包括 [WorldLink](https://github.com/MewoLab/worldlinkd)。提交草稿不代表上游认可或正式发布，详见 [NOTICE](NOTICE.md)及[整合状态](docs/UPSTREAM_REVIEW.md)。游戏和第三方依赖的授权独立适用。
+这个实验客户端的源码快照基于用户提供的 WorldLink 插件恢复、修改和整理，现已按审查意见整合进原有 `mod/`，复用原有配置解析、消息类型、日志及扩展方法。仍需继续审查与实机回归。上游为 [NyanLink](https://github.com/MuNET-OSS/NyanLink)，其来源包括 [WorldLink](https://github.com/MewoLab/worldlinkd)。提交草稿不代表上游认可或正式发布，详见 [NOTICE](NOTICE.md)及[整合状态](docs/UPSTREAM_REVIEW.md)。游戏和第三方依赖的授权独立适用。

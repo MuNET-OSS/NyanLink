@@ -39,6 +39,9 @@ internal static class LiveScoreChecks
         var supplied = new[] { Row(4, 90.9876m, 1), Row(1, 100m, 1), null, Row(0, 45.1234m, 3),
             Row(-1), Row(3, 0m, 4), Row(5), Row(2, 60m, 2) };
         model.Publish(supplied);
+        var stableSnapshot = model.Rows;
+        for (int i = 0; i < 10000; i++) model.Publish(supplied);
+        Check(ReferenceEquals(stableSnapshot, model.Rows), "10000 unchanged updates reuse the published snapshot");
         Check(model.Rows.Select(row => row.Slot).SequenceEqual(new[] { 0, 2, 3, 4 }),
             "unordered inputs retain four stable gameplay slots and discard 2P and invalid slots");
         Check(model.Rows.Select(row => row.Achievement).SequenceEqual(new[] { 45.1234m, 60m, 0m, 90.9876m }),
